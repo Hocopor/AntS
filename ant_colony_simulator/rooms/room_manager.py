@@ -242,11 +242,14 @@ class RoomManager:
         )
         self.add_room(queen_chamber)
         
-        # Create initial warehouse
+        # Create initial warehouse with starting resources
         warehouse = Room.create_warehouse(
             entrance_x + 2, entrance_y - 6,
             level=1
         )
+        # Add starting resources so ants don't starve immediately
+        warehouse.add_resource('food', 100)
+        warehouse.add_resource('water', 100)
         self.add_room(warehouse)
         
         # Create initial nursery

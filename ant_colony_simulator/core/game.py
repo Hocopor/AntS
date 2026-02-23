@@ -210,6 +210,9 @@ class Game:
     def handle_events(self) -> None:
         """Process all pygame events."""
         for event in pygame.event.get():
+            # Pass all events to input handler for keyboard/mouse tracking
+            self.input_handler.handle_event(event)
+            
             if event.type == pygame.QUIT:
                 self.running = False
             elif event.type == pygame.KEYDOWN:
@@ -260,8 +263,8 @@ class Game:
                     self.colony.entrance_position[0],
                     self.colony.entrance_position[1]
                 )
-        elif event.key == pygame.K_s and self.state == GameState.PLAYING:
-            # Toggle settings panel
+        elif event.key == pygame.K_TAB and self.state == GameState.PLAYING:
+            # Toggle settings panel (changed from S to TAB to avoid conflict with movement)
             self.ui_manager.toggle_settings()
         elif event.key == pygame.K_PLUS or event.key == pygame.K_EQUALS:
             # Increase simulation speed
@@ -478,10 +481,20 @@ class Game:
         # Apply simulation speed
         dt *= self.simulation_speed
         
-        # Handle camera movement via mouse position
+        # Handle camera movement via keyboard and mouse
         profiler.start("camera_update")
+        
+        # Get keyboard movement from input handler
+        dx, dy = self.input_handler.get_camera_movement(self.width, self.height, dt)
+        self.camera.set_keyboard_movement(dx, dy)
+        
+        # Update camera with mouse position for edge scrolling
         mouse_pos = pygame.mouse.get_pos()
         self.camera.update(mouse_pos, dt)
+        
+        # Clear frame state for input handler
+        self.input_handler.clear_frame_state()
+        
         profiler.end("camera_update")
         
         # Update day/night cycle
@@ -621,7 +634,7 @@ class Game:
             "D - Отладочная информация",
             "P - Показать феромоны",
             "G - Показать сетку",
-            "S - Настройки",
+            "Tab - Настройки",
             "R - Сброс камеры",
             "ESC - Пауза/Продолжить"
         ]

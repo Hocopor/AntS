@@ -1,9 +1,16 @@
 """
 Colony Module - Main colony management class
+
+Coordinates all colony systems according to technical specification:
+- Ant population management
+- Pheromone networks
+- Room management
+- Building projects
+- Resource storage
 """
 
 from dataclasses import dataclass, field
-from typing import Optional, Tuple, List, Dict
+from typing import Optional, Tuple, List, Dict, Any
 import random
 
 from ants.ant_manager import AntManager
@@ -22,11 +29,11 @@ class Colony:
     Main colony management class.
     
     Coordinates all colony systems:
-    - Ant population
-    - Pheromone networks
-    - Room management
-    - Building projects
-    - Resource storage
+    - Ant population (workers, soldiers, nurses, queen)
+    - Pheromone networks (food, home, fear, interaction)
+    - Room management (warehouse, nursery, barracks, queen chamber)
+    - Building projects (automatic expansion)
+    - Resource storage (food, water)
     
     Attributes:
         ant_manager: Manages all ants
@@ -52,6 +59,10 @@ class Colony:
     total_dirt_dug: int = 0
     enemies_killed: int = 0
     
+    # Expansion settings
+    last_expansion_check: float = 0.0
+    expansion_check_interval: float = 5.0  # Seconds between checks
+    
     def initialize(self, entrance_x: int, entrance_y: int,
                    num_workers: int = 5, num_soldiers: int = 2,
                    num_nurses: int = 2) -> None:
@@ -59,16 +70,19 @@ class Colony:
         Initialize a new colony.
         
         Args:
-            entrance_x: Entrance X coordinate
-            entrance_y: Entrance Y coordinate
+            entrance_x: Entrance X coordinate (surface)
+            entrance_y: Entrance Y coordinate (surface)
             num_workers: Starting workers
             num_soldiers: Starting soldiers
             num_nurses: Starting nurses
         """
         self.entrance_position = (entrance_x, entrance_y)
         
-        # Initialize rooms
+        # Initialize rooms first (so ants have places to go)
         self.room_manager.initialize_colony(entrance_x, entrance_y)
+        
+        # Connect building system to ant manager
+        self.ant_manager.set_building_system(self.building_system)
         
         # Initialize ants (queen chamber is below entrance)
         queen_x = float(entrance_x)
@@ -81,6 +95,13 @@ class Colony:
         
         # Set entrance for ant manager
         self.ant_manager.entrance_position = self.entrance_position
+        
+        # Leave initial home pheromone at entrance
+        self.pheromone_manager.add_pheromone(
+            entrance_x, entrance_y,
+            __import__('pheromones.pheromone', fromlist=['PheromoneType']).PheromoneType.HOME_PATH,
+            1.0, level=0
+        )
     
     def update(self, dt: float, world, enemy_manager=None) -> None:
         """
@@ -91,20 +112,28 @@ class Colony:
             world: World instance
             enemy_manager: Enemy manager instance
         """
-        # Update pheromones
+        # Update pheromones (decay and diffusion)
         self.pheromone_manager.update(dt)
         
-        # Update ants
+        # Update ants (behavior, movement, needs)
         self.ant_manager.update(
             dt, world, self.pheromone_manager,
             self.room_manager, enemy_manager
         )
         
-        # Check for auto-expansion needs
-        self._check_expansion_needs()
+        # Update expansion check timer
+        self.last_expansion_check += dt
+        
+        # Check for auto-expansion needs periodically
+        if self.last_expansion_check >= self.expansion_check_interval:
+            self.last_expansion_check = 0.0
+            self._check_expansion_needs()
         
         # Process building tasks
         self._process_building_tasks()
+        
+        # Update statistics
+        self._update_statistics()
     
     def _check_expansion_needs(self) -> None:
         """Check if colony needs to expand rooms."""
@@ -112,21 +141,30 @@ class Colony:
         
         # Check warehouse capacity
         warehouses = self.room_manager.get_rooms_by_type(RoomType.WAREHOUSE)
-        total_storage = sum(w.total_storage for w in warehouses)
-        total_capacity = sum(w.capacity for w in warehouses)
-        
-        if total_capacity > 0 and total_storage / total_capacity > config.warehouse_expand_threshold:
-            # Need new warehouse
+        if warehouses:
+            total_storage = sum(w.total_storage for w in warehouses)
+            total_capacity = sum(w.capacity for w in warehouses)
+            
+            if total_capacity > 0 and total_storage / total_capacity > 0.8:
+                # Need new warehouse
+                self._plan_new_room(RoomType.WAREHOUSE)
+        else:
+            # No warehouse - need one
             self._plan_new_room(RoomType.WAREHOUSE)
         
         # Check nursery need
         if self.ant_manager.queen:
             egg_count = len(self.ant_manager.queen.ready_eggs)
             nurseries = self.room_manager.get_rooms_by_type(RoomType.NURSERY)
-            total_care_capacity = sum(config.nursery_capacity for _ in nurseries)
             
-            if egg_count > config.nursery_need_threshold and len(nurseries) == 0:
+            if egg_count > 5 and len(nurseries) == 0:
                 self._plan_new_room(RoomType.NURSERY)
+        
+        # Check barracks need based on soldier count
+        soldiers = self.ant_manager.soldier_count
+        barracks = self.room_manager.get_rooms_by_type(RoomType.BARRACKS)
+        if soldiers > 5 and len(barracks) == 0:
+            self._plan_new_room(RoomType.BARRACKS)
     
     def _plan_new_room(self, room_type: RoomType) -> None:
         """
@@ -143,24 +181,29 @@ class Colony:
         # Offset based on room type
         if room_type == RoomType.WAREHOUSE:
             offset_x = random.randint(5, 15)
-            offset_y = random.randint(-10, -5)
+            offset_y = random.randint(-15, -5)
             room = Room.create_warehouse(
                 center_x + offset_x, center_y + offset_y,
                 config.warehouse_width, config.warehouse_height
             )
         elif room_type == RoomType.NURSERY:
             offset_x = random.randint(-15, -5)
-            offset_y = random.randint(-10, -5)
+            offset_y = random.randint(-15, -5)
             room = Room.create_nursery(
                 center_x + offset_x, center_y + offset_y,
                 config.nursery_width, config.nursery_height
             )
         elif room_type == RoomType.BARRACKS:
-            offset_x = random.randint(-5, 5)
-            offset_y = random.randint(-15, -10)
+            offset_x = random.randint(-10, 10)
+            offset_y = random.randint(-20, -10)
             room = Room.create_barracks(
                 center_x + offset_x, center_y + offset_y,
                 config.barracks_width, config.barracks_height
+            )
+        elif room_type == RoomType.QUEEN_CHAMBER:
+            room = Room.create_queen_chamber(
+                center_x, center_y - 5,
+                config.queen_chamber_width, config.queen_chamber_height
             )
         else:
             return
@@ -173,125 +216,87 @@ class Colony:
     
     def _process_building_tasks(self) -> None:
         """Process active building tasks."""
-        # Get next task
+        # Get next task if available
         task_info = self.building_system.get_next_task()
-        if not task_info:
-            return
-        
-        plan, task = task_info
-        
-        # Find idle worker to assign
-        idle_workers = self.ant_manager.get_idle_workers()
-        if not idle_workers:
-            return
-        
-        worker = idle_workers[0]
-        behavior = self.ant_manager.get_behavior(worker)
-        if behavior:
-            from world.tile import TileType
-            behavior.assign_build_task(task.x, task.y, task.target_tile)
-            self.building_system.assign_task(task, worker._id)
+        if task_info:
+            plan, task = task_info
+            # Task will be picked up by workers through building_system
     
-    def add_resource(self, resource_type: str, amount: int) -> int:
+    def _update_statistics(self) -> None:
+        """Update colony statistics."""
+        # Count total storage
+        warehouses = self.room_manager.get_rooms_by_type(RoomType.WAREHOUSE)
+        self.total_food_collected = sum(
+            w.get_resource('food') for w in warehouses
+        )
+        self.total_water_collected = sum(
+            w.get_resource('water') for w in warehouses
+        )
+    
+    def get_status(self) -> Dict[str, Any]:
+        """Get colony status for UI."""
+        return {
+            'population': self.ant_manager.population,
+            'workers': self.ant_manager.worker_count,
+            'soldiers': self.ant_manager.soldier_count,
+            'nurses': self.ant_manager.nurse_count,
+            'has_queen': self.ant_manager.queen is not None,
+            'queen_eggs': len(self.ant_manager.queen.ready_eggs) if self.ant_manager.queen else 0,
+            'food': self.total_food_collected,
+            'water': self.total_water_collected,
+            'rooms': len(self.room_manager.rooms),
+            'build_tasks': self.building_system.get_total_tasks(),
+        }
+    
+    def get_ant_at(self, x: int, y: int, level: int = None) -> Optional[Any]:
+        """Get ant at position."""
+        ants = self.ant_manager.get_ants_in_radius(x, y, 1.0, level)
+        return ants[0] if ants else None
+    
+    def get_room_at(self, x: int, y: int, level: int = 1) -> Optional[Room]:
+        """Get room at position."""
+        return self.room_manager.get_room_at(x, y, level)
+    
+    def add_resource(self, resource_type: str, amount: int) -> bool:
         """
-        Add resources to colony storage.
+        Add resource to colony storage.
         
         Args:
             resource_type: Type of resource
             amount: Amount to add
             
         Returns:
-            Amount actually stored
+            True if successful
         """
         warehouse = self.room_manager.get_warehouse_with_space(level=1)
-        if not warehouse:
-            return 0
-        
-        stored = warehouse.add_resource(resource_type, amount)
-        
-        if resource_type == 'food':
-            self.total_food_collected += stored
-        elif resource_type == 'water':
-            self.total_water_collected += stored
-        
-        return stored
+        if warehouse:
+            warehouse.add_resource(resource_type, amount)
+            return True
+        return False
     
-    def get_resource(self, resource_type: str, amount: int) -> int:
-        """
-        Get resources from colony storage.
-        
-        Args:
-            resource_type: Type of resource
-            amount: Amount to get
-            
-        Returns:
-            Amount actually retrieved
-        """
-        warehouse = self.room_manager.get_warehouse_with_resource(resource_type, level=1)
-        if not warehouse:
-            return 0
-        
-        return warehouse.remove_resource(resource_type, amount)
-    
-    def get_total_resources(self, resource_type: str) -> int:
-        """Get total amount of a resource in storage."""
+    def get_total_resource(self, resource_type: str) -> int:
+        """Get total amount of a resource."""
         return self.room_manager.get_total_storage(resource_type)
     
-    def record_dig(self, amount: int = 1) -> None:
-        """Record dirt dug."""
-        self.total_dirt_dug += amount
+    def on_enemy_attack(self, x: int, y: int, level: int) -> None:
+        """
+        Handle enemy attack - leave fear pheromone.
+        
+        Args:
+            x: Attack X coordinate
+            y: Attack Y coordinate
+            level: Level of attack
+        """
+        from pheromones.pheromone import PheromoneType
+        self.pheromone_manager.add_pheromone(
+            x, y, PheromoneType.FEAR, 1.0, level
+        )
     
-    def record_enemy_kill(self) -> None:
+    def on_enemy_killed(self) -> None:
         """Record enemy killed."""
         self.enemies_killed += 1
     
-    def create_tunnel_to_surface(self, world, from_x: int, from_y: int, 
-                                  level: int = 1) -> None:
-        """
-        Create a vertical tunnel to surface.
-        
-        Args:
-            world: World instance
-            from_x: Starting X coordinate
-            from_y: Starting Y coordinate
-            level: Starting level
-        """
-        from world.tile import Tile, TileType
-        
-        # Create vertical shaft
-        for l in range(level, 0, -1):
-            world.set_tile(from_x, from_y, Tile(type=TileType.TUNNEL, level=l), level_id=l)
-        
-        # Create entrance on surface
-        world.set_tile(from_x, from_y, Tile(type=TileType.ENTRANCE, level=0), level_id=0)
-    
     @property
-    def population(self) -> int:
-        """Get total population."""
-        return self.ant_manager.population
-    
-    @property
-    def population_by_type(self) -> Dict[AntType, int]:
-        """Get population by type."""
-        return self.ant_manager.population_by_type
-    
-    @property
-    def room_count(self) -> int:
-        """Get number of rooms."""
-        return self.room_manager.room_count
-    
-    @property
-    def statistics(self) -> Dict:
-        """Get colony statistics."""
-        return {
-            'population': self.population,
-            'population_by_type': {k.name: v for k, v in self.population_by_type.items()},
-            'rooms': self.room_count,
-            'food_stored': self.get_total_resources('food'),
-            'water_stored': self.get_total_resources('water'),
-            'food_collected': self.total_food_collected,
-            'water_collected': self.total_water_collected,
-            'dirt_dug': self.total_dirt_dug,
-            'enemies_killed': self.enemies_killed,
-            'active_build_tasks': self.building_system.get_total_tasks()
-        }
+    def statistics(self) -> Dict[str, Any]:
+        """Get colony statistics for UI (alias for get_status)."""
+        return self.get_status()

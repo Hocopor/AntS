@@ -76,6 +76,9 @@ class Ant:
     is_alive: bool = True
     selected: bool = False  # For UI selection
     
+    # Colony entrance position for navigation
+    _entrance_position: Tuple[int, int] = (0, 0)
+    
     # Unique ID for tracking
     _id: int = field(default_factory=lambda: id(object()))
     
