@@ -206,14 +206,15 @@ class Camera:
         """
         new_zoom = self.zoom * factor
         if new_zoom <= self.max_zoom:
-            # Adjust position to zoom towards center
-            center_x = self.x + self.width / 2
-            center_y = self.y + self.height / 2
+            # Get center of view in world coordinates before zoom
+            center_world_x = (self.x + self.width / 2) / (self.TILE_SIZE * self.zoom)
+            center_world_y = (self.y + self.height / 2) / (self.TILE_SIZE * self.zoom)
             
             self.zoom = new_zoom
             
-            self.x = center_x - self.width / 2
-            self.y = center_y - self.height / 2
+            # Adjust position to keep center at same world position
+            self.x = center_world_x * self.TILE_SIZE * self.zoom - self.width / 2
+            self.y = center_world_y * self.TILE_SIZE * self.zoom - self.height / 2
             
     def zoom_out(self, factor: float = 1.2) -> None:
         """
@@ -224,13 +225,15 @@ class Camera:
         """
         new_zoom = self.zoom / factor
         if new_zoom >= self.min_zoom:
-            center_x = self.x + self.width / 2
-            center_y = self.y + self.height / 2
+            # Get center of view in world coordinates before zoom
+            center_world_x = (self.x + self.width / 2) / (self.TILE_SIZE * self.zoom)
+            center_world_y = (self.y + self.height / 2) / (self.TILE_SIZE * self.zoom)
             
             self.zoom = new_zoom
             
-            self.x = center_x - self.width / 2
-            self.y = center_y - self.height / 2
+            # Adjust position to keep center at same world position
+            self.x = center_world_x * self.TILE_SIZE * self.zoom - self.width / 2
+            self.y = center_world_y * self.TILE_SIZE * self.zoom - self.height / 2
             
     def set_zoom(self, zoom: float) -> None:
         """
@@ -241,14 +244,15 @@ class Camera:
         """
         new_zoom = max(self.min_zoom, min(self.max_zoom, zoom))
         
-        # Adjust position to zoom towards center
-        center_x = self.x + self.width / 2
-        center_y = self.y + self.height / 2
+        # Get center of view in world coordinates before zoom
+        center_world_x = (self.x + self.width / 2) / (self.TILE_SIZE * self.zoom)
+        center_world_y = (self.y + self.height / 2) / (self.TILE_SIZE * self.zoom)
         
         self.zoom = new_zoom
         
-        self.x = center_x - self.width / 2
-        self.y = center_y - self.height / 2
+        # Adjust position to keep center at same world position
+        self.x = center_world_x * self.TILE_SIZE * self.zoom - self.width / 2
+        self.y = center_world_y * self.TILE_SIZE * self.zoom - self.height / 2
             
     @property
     def scaled_tile_size(self) -> int:

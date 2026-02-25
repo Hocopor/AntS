@@ -156,17 +156,21 @@ class PheromoneManager:
             # Apply decay
             pheromone.decay(self.update_interval)
             
-            # Calculate diffusion
-            for nx, ny, amount in pheromone.diffuse_to_neighbors():
-                nkey = (nx, ny, pheromone.pheromone_type)
-                if nkey not in diffusion_contributions:
-                    diffusion_contributions[nkey] = 0.0
-                diffusion_contributions[nkey] += amount
+            # Calculate diffusion (only for stronger pheromones)
+            if pheromone.strength > 0.1:  # Only diffuse stronger pheromones
+                for nx, ny, amount in pheromone.diffuse_to_neighbors():
+                    nkey = (nx, ny, pheromone.pheromone_type)
+                    if nkey not in diffusion_contributions:
+                        diffusion_contributions[nkey] = 0.0
+                    # Limit diffusion amount to prevent accumulation
+                    diffusion_contributions[nkey] += min(amount, 0.1)
                 
-        # Apply diffusion contributions
+        # Apply diffusion contributions with capping
         for (nx, ny, ptype), amount in diffusion_contributions.items():
-            if amount > 0.001:  # Threshold
-                grid.add_pheromone(nx, ny, ptype, amount)
+            if amount > 0.01:  # Higher threshold to reduce noise
+                # Cap the amount to prevent over-accumulation
+                capped_amount = min(amount, 0.15)
+                grid.add_pheromone(nx, ny, ptype, capped_amount)
                 
         # Remove expired pheromones
         grid.remove_expired()

@@ -36,6 +36,7 @@ class InputHandler:
         self.camera_move_speed = 300.0  # Pixels per second
         self.edge_scroll_zone = 50  # Pixels from edge to trigger scroll
         self.edge_scroll_enabled = True
+        self.edge_scroll_speed = 0.7  # Multiplier for edge scroll speed
         
         # Callbacks
         self._callbacks: Dict[str, Callable] = {}
@@ -144,45 +145,76 @@ class InputHandler:
         dx = 0.0
         dy = 0.0
         
-        # Keyboard movement
+        # Keyboard movement - check all directions
+        moving_up = False
+        moving_down = False
+        moving_left = False
+        moving_right = False
+        
         for key in self.key_bindings['move_up']:
             if key in self.keys_pressed:
-                dy -= self.camera_move_speed * dt
+                moving_up = True
                 break
                 
         for key in self.key_bindings['move_down']:
             if key in self.keys_pressed:
-                dy += self.camera_move_speed * dt
+                moving_down = True
                 break
                 
         for key in self.key_bindings['move_left']:
             if key in self.keys_pressed:
-                dx -= self.camera_move_speed * dt
+                moving_left = True
                 break
                 
         for key in self.key_bindings['move_right']:
             if key in self.keys_pressed:
-                dx += self.camera_move_speed * dt
+                moving_right = True
                 break
-                
-        # Mouse edge scrolling
+        
+        # Apply keyboard movement
+        if moving_up:
+            dy -= self.camera_move_speed * dt
+        if moving_down:
+            dy += self.camera_move_speed * dt
+        if moving_left:
+            dx -= self.camera_move_speed * dt
+        if moving_right:
+            dx += self.camera_move_speed * dt
+        
+        # Normalize diagonal movement
+        if dx != 0 and dy != 0:
+            diagonal_factor = 0.707  # 1/sqrt(2)
+            dx *= diagonal_factor
+            dy *= diagonal_factor
+        
+        # Mouse edge scrolling with acceleration
         if self.edge_scroll_enabled:
             mx, my = self.mouse_pos
+            edge_dx = 0.0
+            edge_dy = 0.0
             
-            # Left edge
+            # Left edge with acceleration
             if mx < self.edge_scroll_zone:
-                dx -= self.camera_move_speed * dt
-            # Right edge
+                edge_factor = 1.0 - (mx / self.edge_scroll_zone)
+                edge_dx = -self.camera_move_speed * self.edge_scroll_speed * edge_factor
+            # Right edge with acceleration
             elif mx > screen_width - self.edge_scroll_zone:
-                dx += self.camera_move_speed * dt
+                edge_factor = 1.0 - ((screen_width - mx) / self.edge_scroll_zone)
+                edge_dx = self.camera_move_speed * self.edge_scroll_speed * edge_factor
                 
-            # Top edge
+            # Top edge with acceleration
             if my < self.edge_scroll_zone:
-                dy -= self.camera_move_speed * dt
-            # Bottom edge
+                edge_factor = 1.0 - (my / self.edge_scroll_zone)
+                edge_dy = -self.camera_move_speed * self.edge_scroll_speed * edge_factor
+            # Bottom edge with acceleration
             elif my > screen_height - self.edge_scroll_zone:
-                dy += self.camera_move_speed * dt
-                
+                edge_factor = 1.0 - ((screen_height - my) / self.edge_scroll_zone)
+                edge_dy = self.camera_move_speed * self.edge_scroll_speed * edge_factor
+            
+            # Add edge movement
+            dx += edge_dx * dt
+            dy += edge_dy * dt
+        
         return (dx, dy)
         
     def is_action_pressed(self, action: str) -> bool:

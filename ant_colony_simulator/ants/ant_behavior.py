@@ -20,6 +20,7 @@ from ants.soldier_ant import SoldierAnt
 from ants.nurse_ant import NurseAnt, Egg
 from ants.queen_ant import QueenAnt
 from pheromones.pheromone import PheromoneType
+from world.tile import TileType
 from core.config import get_config
 
 
@@ -111,8 +112,8 @@ class AntBehavior:
     task_data: Dict[str, Any] = field(default_factory=dict)
     path: List[Tuple[int, int]] = field(default_factory=list)
     
-    # Internal state machine
-    internal_state: int = 0  # Uses enum values from above
+    # Internal state machine - IMPORTANT: Must match enum values (start from 1, not 0!)
+    internal_state: int = field(default_factory=lambda: WorkerState.IDLE.value)
     
     # Exploration
     explore_target: Optional[Tuple[float, float]] = None
@@ -171,6 +172,9 @@ class AntBehavior:
             self._update_nurse(dt, world, pheromone_manager, room_manager, ant_manager)
         elif self.ant.ant_type == AntType.QUEEN:
             self._update_queen(dt, ant_manager, pheromone_manager, room_manager)
+        
+        # Move ant towards task target if set
+        self._move_towards_target(dt)
     
     def _check_critical_needs(self, world, room_manager, pheromone_manager) -> bool:
         """Check and handle critical hunger/thirst."""
@@ -245,9 +249,43 @@ class AntBehavior:
         
         return False
     
+    def _move_towards_target(self, dt: float) -> None:
+        """
+        Move ant towards current task_target.
+        This is the actual movement implementation.
+        """
+        if self.task_target is None:
+            return
+        
+        ant = self.ant
+        target_x, target_y = self.task_target
+        
+        # Calculate direction to target
+        dx = target_x - ant.x
+        dy = target_y - ant.y
+        distance = math.sqrt(dx * dx + dy * dy)
+        
+        if distance < 0.1:
+            # Reached target
+            return
+        
+        # Normalize direction
+        if distance > 0:
+            dx /= distance
+            dy /= distance
+        
+        # Move ant
+        speed = ant.speed * dt
+        ant.x += dx * speed
+        ant.y += dy * speed
+        
+        # Update ant state to moving if not already
+        if ant.state == AntState.IDLE:
+            ant.state = AntState.MOVING
+    
     # ==================== WORKER BEHAVIOR ====================
     
-    def _update_worker(self, dt: float, world, pheromone_manager, 
+    def _update_worker(self, dt: float, world, pheromone_manager,
                        room_manager, ant_manager) -> None:
         """
         Update worker ant behavior.
@@ -263,30 +301,34 @@ class AntBehavior:
         """
         worker = self.ant
         
+        # FIX: Ensure valid internal_state (0 is invalid!)
+        if self.internal_state == 0:
+            self.internal_state = WorkerState.IDLE.value
+        
         # State machine for worker behavior
         if self.internal_state == WorkerState.IDLE.value:
             self._worker_start_task(world, pheromone_manager, room_manager, ant_manager)
         
         elif self.internal_state == WorkerState.GOING_TO_SURFACE.value:
-            self._worker_go_to_surface(world, pheromone_manager)
+            self._worker_go_to_surface(dt, world, pheromone_manager)
         
         elif self.internal_state == WorkerState.SEARCHING_FOOD.value:
-            self._worker_search_food(world, pheromone_manager, room_manager)
+            self._worker_search_food(dt, world, pheromone_manager, room_manager)
         
         elif self.internal_state == WorkerState.FOUND_FOOD.value:
             self._worker_found_food(pheromone_manager, room_manager)
         
         elif self.internal_state == WorkerState.RETURNING_HOME.value:
-            self._worker_return_home(pheromone_manager, room_manager)
+            self._worker_return_home(dt, pheromone_manager, room_manager)
         
         elif self.internal_state == WorkerState.STORING_FOOD.value:
-            self._worker_store_food(room_manager, pheromone_manager)
+            self._worker_store_food(dt, room_manager, pheromone_manager)
         
         elif self.internal_state == WorkerState.DIGGING.value:
-            self._worker_dig(world, pheromone_manager, room_manager)
+            self._worker_dig(dt, world, pheromone_manager, room_manager)
         
         elif self.internal_state == WorkerState.CARRYING_DIRT.value:
-            self._worker_carry_dirt(world, pheromone_manager)
+            self._worker_carry_dirt(dt, world, pheromone_manager)
         
         # Check for building tasks
         if self.current_task == TaskType.DIG and self.internal_state == WorkerState.IDLE.value:
@@ -333,7 +375,7 @@ class AntBehavior:
             self.internal_state = WorkerState.SEARCHING_FOOD.value
             self.current_task = TaskType.FORAGE
     
-    def _worker_go_to_surface(self, world, pheromone_manager):
+    def _worker_go_to_surface(self, dt, world, pheromone_manager):
         """Navigate worker to surface level."""
         worker = self.ant
         entrance = worker._entrance_position
@@ -354,7 +396,7 @@ class AntBehavior:
             # Leave home pheromone at entrance
             pheromone_manager.leave_home_trail(int(worker.x), int(worker.y), 0)
     
-    def _worker_search_food(self, world, pheromone_manager, room_manager):
+    def _worker_search_food(self, dt, world, pheromone_manager, room_manager):
         """Search for food on surface."""
         worker = self.ant
         
@@ -412,7 +454,7 @@ class AntBehavior:
             )
             self.explore_timer = random.uniform(3.0, 8.0)
         else:
-            self.explore_timer -= dt if 'dt' in dir() else 0.1
+            self.explore_timer -= dt  # FIXED: Now dt is properly passed
         
         # Move towards exploration target
         if self.explore_target:
@@ -430,7 +472,7 @@ class AntBehavior:
         self.internal_state = WorkerState.RETURNING_HOME.value
         self.current_task = TaskType.RETURN_WITH_FOOD
     
-    def _worker_return_home(self, pheromone_manager, room_manager):
+    def _worker_return_home(self, dt, pheromone_manager, room_manager):
         """Return to colony with food."""
         worker = self.ant
         
@@ -454,7 +496,7 @@ class AntBehavior:
             # Underground - go to warehouse
             self.internal_state = WorkerState.STORING_FOOD.value
     
-    def _worker_store_food(self, room_manager, pheromone_manager):
+    def _worker_store_food(self, dt, room_manager, pheromone_manager):
         """Store food in warehouse."""
         worker = self.ant
         
@@ -484,7 +526,7 @@ class AntBehavior:
             self.internal_state = WorkerState.IDLE.value
             self.current_task = TaskType.NONE
     
-    def _worker_dig(self, world, pheromone_manager, room_manager):
+    def _worker_dig(self, dt, world, pheromone_manager, room_manager):
         """Execute digging task."""
         worker = self.ant
         
@@ -511,12 +553,26 @@ class AntBehavior:
             if tile and tile.is_diggable:
                 success, dirt_amount = world.dig_tile(tx, ty, worker.level, worker.dig_power)
                 if success:
+                    # Determine target tile type based on build task
+                    build_task = self.task_data.get('build_task')
+                    target_tile_type = TileType.TUNNEL
+                    if build_task:
+                        from rooms.building_system import BuildTaskType
+                        if build_task.task_type == BuildTaskType.BUILD_ROOM:
+                            target_tile_type = TileType.ROOM
+                        elif build_task.task_type == BuildTaskType.BUILD_SHAFT:
+                            target_tile_type = TileType.VERTICAL_TUNNEL
+                    
+                    # Change tile type in world
+                    from world.tile import Tile
+                    new_tile = Tile(type=target_tile_type, level=worker.level)
+                    world.set_tile(tx, ty, new_tile, worker.level)
+                    
                     # Pick up dirt
                     worker.pick_up('dirt', dirt_amount)
                     self.internal_state = WorkerState.CARRYING_DIRT.value
                     
                     # Mark build task as complete if applicable
-                    build_task = self.task_data.get('build_task')
                     build_plan = self.task_data.get('build_plan')
                     if build_task and build_plan:
                         build_task.is_complete = True
@@ -531,8 +587,8 @@ class AntBehavior:
                     # Leave home pheromone
                     pheromone_manager.leave_home_trail(tx, ty, worker.level)
     
-    def _worker_carry_dirt(self, world, pheromone_manager):
-        """Carry dirt to surface."""
+    def _worker_carry_dirt(self, dt, world, pheromone_manager):
+        """Carry dirt to surface and create dirt pile."""
         worker = self.ant
         
         if not worker.is_carrying or worker.carrying != 'dirt':
@@ -548,14 +604,33 @@ class AntBehavior:
             
             dist = math.sqrt((worker.x - entrance[0])**2 + (worker.y - entrance[1])**2)
             if dist < 1.5:
-                # Go to surface and drop dirt
+                # Go to surface
                 worker.level = 0
-                worker.drop()  # Drop dirt on surface
+                # Get dirt manager and create dirt pile
+                dirt_manager = self.task_data.get('dirt_manager')
+                if dirt_manager:
+                    # Create dirt pile near entrance
+                    offset_x = random.uniform(-2, 2)
+                    offset_y = random.uniform(-2, 2)
+                    dirt_manager.create_dirt_from_dig(
+                        entrance[0] + offset_x,
+                        entrance[1] + offset_y,
+                        level=0,
+                        amount=worker.carrying_amount
+                    )
+                worker.drop()  # Clear carrying state
                 self.internal_state = WorkerState.IDLE.value
                 self.current_task = TaskType.NONE
                 self.dirt_deposited = True
         else:
-            # On surface - drop dirt
+            # Already on surface - create dirt pile here
+            dirt_manager = self.task_data.get('dirt_manager')
+            if dirt_manager:
+                dirt_manager.create_dirt_from_dig(
+                    worker.x, worker.y,
+                    level=0,
+                    amount=worker.carrying_amount
+                )
             worker.drop()
             self.internal_state = WorkerState.IDLE.value
             self.current_task = TaskType.NONE
@@ -575,6 +650,10 @@ class AntBehavior:
         5. If losing and few soldiers left: retreat and leave fear pheromone
         """
         soldier = self.ant
+        
+        # FIX: Ensure valid internal_state (0 is invalid!)
+        if self.internal_state == 0:
+            self.internal_state = SoldierState.IDLE.value
         
         # Check for fear pheromone (soldiers respond to it)
         fear = pheromone_manager.get_strongest_in_radius(
@@ -795,6 +874,10 @@ class AntBehavior:
         4. Care for eggs/larvae in nursery
         """
         nurse = self.ant
+        
+        # FIX: Ensure valid internal_state (0 is invalid!)
+        if self.internal_state == 0:
+            self.internal_state = NurseState.IDLE.value
         
         # State machine for nurse behavior
         if self.internal_state == NurseState.IDLE.value:
@@ -1059,6 +1142,18 @@ class AntBehavior:
         self.dig_target = (x, y)
         self.task_target = (float(x), float(y))
         self.internal_state = WorkerState.DIGGING.value
+    
+    def assign_gather_task(self, x: int, y: int) -> None:
+        """Assign a gathering task (forage for food/water)."""
+        self.current_task = TaskType.FORAGE
+        self.task_target = (float(x), float(y))
+        self.internal_state = WorkerState.SEARCHING_FOOD.value
+    
+    def assign_scout_task(self, x: int, y: int) -> None:
+        """Assign a scouting task (explore area)."""
+        self.current_task = TaskType.FORAGE
+        self.task_target = (float(x), float(y))
+        self.internal_state = WorkerState.SEARCHING_FOOD.value
     
     def assign_build_task(self, x: int, y: int, tile_type) -> None:
         """Assign a building task."""

@@ -77,10 +77,20 @@ class Ant:
     selected: bool = False  # For UI selection
     
     # Colony entrance position for navigation
-    _entrance_position: Tuple[int, int] = (0, 0)
+    _entrance_position: Tuple[int, int] = field(default=(0, 0))
     
-    # Unique ID for tracking
+    # Unique ID for tracking - use a counter to ensure uniqueness
     _id: int = field(default_factory=lambda: id(object()))
+    
+    # Class-level counter for unique IDs
+    _next_id: int = 1
+    
+    def __post_init__(self):
+        """Assign unique ID after initialization."""
+        if not hasattr(self, '_id_assigned'):
+            self._id = Ant._next_id
+            Ant._next_id += 1
+            self._id_assigned = True
     
     def update(self, dt: float) -> None:
         """

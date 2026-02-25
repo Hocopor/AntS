@@ -18,27 +18,27 @@ class PheromoneType(Enum):
 # Pheromone properties
 PHEROMONE_PROPERTIES = {
     PheromoneType.HOME_PATH: {
-        'decay_rate': 0.01,      # How fast it evaporates
-        'diffusion_rate': 0.1,   # How much spreads to neighbors
-        'max_strength': 1.0,
+        'decay_rate': 0.05,      # How fast it evaporates (increased for faster decay)
+        'diffusion_rate': 0.02,  # How much spreads to neighbors (reduced to prevent spreading)
+        'max_strength': 0.8,     # Maximum strength cap
         'color': (0, 255, 0),    # Green
     },
     PheromoneType.FOOD: {
-        'decay_rate': 0.015,
-        'diffusion_rate': 0.15,
-        'max_strength': 1.0,
+        'decay_rate': 0.04,      # Faster decay
+        'diffusion_rate': 0.02,  # Reduced diffusion
+        'max_strength': 0.8,
         'color': (255, 165, 0),  # Orange
     },
     PheromoneType.FEAR: {
-        'decay_rate': 0.05,      # Evaporates quickly
-        'diffusion_rate': 0.3,   # Spreads fast
-        'max_strength': 1.0,
+        'decay_rate': 0.1,       # Evaporates very quickly
+        'diffusion_rate': 0.05,  # Reduced but still spreads
+        'max_strength': 0.6,
         'color': (255, 0, 0),    # Red
     },
     PheromoneType.INTERACTION: {
-        'decay_rate': 0.02,
-        'diffusion_rate': 0.05,
-        'max_strength': 0.5,
+        'decay_rate': 0.06,
+        'diffusion_rate': 0.01,  # Minimal diffusion
+        'max_strength': 0.4,
         'color': (255, 255, 0),  # Yellow
     },
 }

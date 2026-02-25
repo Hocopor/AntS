@@ -115,8 +115,8 @@ class EnemyColonyAI:
             return
         
         # Check resource levels
-        food = self.colony.get_total_resources('food')
-        population = self.colony.population
+        food = self.colony.get_total_resource('food')
+        population = self.colony.ant_manager.population if self.colony.ant_manager else 0
         
         # Determine state
         if food < 20:
@@ -133,7 +133,7 @@ class EnemyColonyAI:
         # Check for nearby enemies
         if self.colony.ant_manager:
             for ant in self.colony.ant_manager.ants:
-                if ant.ant_type == AntType.SOLDIER and ant.state == AntState.FIGHTING:
+                if ant.ant_type == AntType.SOLDIER and ant.state == AntState.ATTACKING:
                     return True
         return False
     
@@ -480,7 +480,7 @@ class EnemyColony(Colony):
     def get_info(self) -> Dict:
         """Get colony information for UI."""
         return {
-            'population': self.population,
+            'population': self.ant_manager.population if self.ant_manager else 0,
             'soldiers': self.ant_manager.soldier_count if self.ant_manager else 0,
             'workers': self.ant_manager.worker_count if self.ant_manager else 0,
             'state': self.ai.state.name if self.ai else 'UNKNOWN',

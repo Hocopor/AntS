@@ -84,17 +84,19 @@ class Colony:
         # Connect building system to ant manager
         self.ant_manager.set_building_system(self.building_system)
         
+        # Connect dirt manager to ant manager
+        self.ant_manager.set_dirt_manager(self.dirt_manager)
+        
         # Initialize ants (queen chamber is below entrance)
         queen_x = float(entrance_x)
-        queen_y = float(entrance_y - 5)  # Underground
+        queen_y = float(entrance_y - 5)  # Underground (5 tiles below surface entrance)
         
+        # Pass entrance_position explicitly - this is the SURFACE entrance
         self.ant_manager.initialize_colony(
             queen_x, queen_y,
-            num_workers, num_soldiers, num_nurses
+            num_workers, num_soldiers, num_nurses,
+            entrance_position=self.entrance_position  # Surface entrance!
         )
-        
-        # Set entrance for ant manager
-        self.ant_manager.entrance_position = self.entrance_position
         
         # Leave initial home pheromone at entrance
         self.pheromone_manager.add_pheromone(
@@ -211,8 +213,8 @@ class Colony:
         # Add room to manager
         self.room_manager.add_room(room)
         
-        # Create building plan
-        self.building_system.create_room_plan(room)
+        # Create building plan with tunnel connection
+        self.building_system.create_room_plan(room, self.entrance_position)
     
     def _process_building_tasks(self) -> None:
         """Process active building tasks."""

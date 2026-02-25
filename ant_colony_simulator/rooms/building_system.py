@@ -109,17 +109,32 @@ class BuildingSystem:
     plans: List[BuildingPlan] = field(default_factory=list)
     completed_plans: int = 0
     
-    def create_room_plan(self, room: Room) -> BuildingPlan:
+    def create_room_plan(self, room: Room, entrance_pos: Tuple[int, int] = None) -> BuildingPlan:
         """
-        Create a building plan for a room.
+        Create a building plan for a room with connecting tunnel.
         
         Args:
             room: Room to build
+            entrance_pos: Colony entrance position for tunnel connection
             
         Returns:
             Building plan
         """
         plan = BuildingPlan(room=room)
+        
+        # First, create tunnel tasks from entrance to room center
+        if entrance_pos:
+            room_center = room.center
+            tunnel_plan = self.create_tunnel_plan(
+                entrance_pos[0], entrance_pos[1],
+                room_center[0], room_center[1],
+                room.level
+            )
+            # Add tunnel tasks to room plan with higher priority
+            for task in tunnel_plan.tasks:
+                task.task_type = BuildTaskType.BUILD_TUNNEL
+                task.target_tile = TileType.TUNNEL
+                plan.tasks.insert(0, task)  # Tunnel first
         
         # Create dig tasks for each tile in room
         for x, y in room.tiles:
@@ -320,6 +335,35 @@ class BuildingSystem:
         """
         if plan in self.plans:
             self.plans.remove(plan)
+    
+    def add_dig_task(self, x: int, y: int, level: int) -> bool:
+        """
+        Add a single dig task at the specified position.
+        Used for 'Dig here' context menu option.
+        
+        Args:
+            x: X coordinate
+            y: Y coordinate
+            level: Level number
+            
+        Returns:
+            True if task was added
+        """
+        # Create a simple plan with just one dig task
+        plan = BuildingPlan(is_player_initiated=True)
+        plan.priority = 10  # High priority for player-initiated digs
+        
+        task = BuildTask(
+            task_type=BuildTaskType.DIG,
+            x=x,
+            y=y,
+            level=level,
+            target_tile=TileType.TUNNEL
+        )
+        plan.add_task(task)
+        
+        self.plans.append(plan)
+        return True
             
     def get_active_plan_count(self) -> int:
         """Get number of active plans."""

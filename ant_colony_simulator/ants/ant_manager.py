@@ -67,6 +67,9 @@ class AntManager:
     # Building system reference
     building_system: Optional[Any] = None
     
+    # Dirt manager reference
+    dirt_manager: Optional[Any] = None
+    
     def _rebuild_spatial_hash(self) -> None:
         """Rebuild spatial hash for efficient queries."""
         self.spatial_hash.clear()
@@ -102,10 +105,21 @@ class AntManager:
         """Set reference to building system."""
         self.building_system = building_system
     
+    def set_dirt_manager(self, dirt_manager) -> None:
+        """Set reference to dirt manager."""
+        self.dirt_manager = dirt_manager
+    
+    def update_entrance_position(self, entrance_position: tuple) -> None:
+        """Update entrance position for all ants."""
+        self.entrance_position = entrance_position
+        for ant in self.ants:
+            ant._entrance_position = entrance_position
+    
     def initialize_colony(self, queen_x: float, queen_y: float,
                          num_workers: int = 5,
                          num_soldiers: int = 2,
-                         num_nurses: int = 2) -> None:
+                         num_nurses: int = 2,
+                         entrance_position: tuple = None) -> None:
         """
         Initialize a new colony with starting ants.
         
@@ -115,11 +129,16 @@ class AntManager:
             num_workers: Starting worker count
             num_soldiers: Starting soldier count
             num_nurses: Starting nurse count
+            entrance_position: Colony entrance position (surface). If None, uses (queen_x, queen_y + 5)
         """
         config = get_config().ant
         
-        # Set entrance position first so all ants can reference it
-        self.entrance_position = (int(queen_x), int(queen_y))
+        # Set entrance position - this is on the SURFACE, not where the queen is
+        # Entrance should be above the queen's chamber
+        if entrance_position is None:
+            self.entrance_position = (int(queen_x), int(queen_y + 5))
+        else:
+            self.entrance_position = entrance_position
         
         # Create queen (underground in her chamber)
         self.queen = QueenAnt(
@@ -336,7 +355,7 @@ class AntManager:
             if not ant.is_alive:
                 dead_ants.append(ant)
                 continue
-                
+            
             # Store old position for spatial hash update
             old_x, old_y = ant.x, ant.y
             
@@ -366,6 +385,10 @@ class AntManager:
                 # Pass building system to behavior if available
                 if self.building_system:
                     behavior.task_data['building_system'] = self.building_system
+                
+                # Pass dirt manager to behavior if available
+                if self.dirt_manager:
+                    behavior.task_data['dirt_manager'] = self.dirt_manager
                 
                 # Update AI behavior
                 if world and pheromone_manager and room_manager:

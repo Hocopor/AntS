@@ -41,9 +41,15 @@ class PheromoneGrid:
         if key in self.grid:
             self.grid[key].strengthen(strength)
         else:
+            # Cap initial strength to max_strength from properties
+            from pheromones.pheromone import PHEROMONE_PROPERTIES
+            props = PHEROMONE_PROPERTIES.get(pheromone_type, {})
+            max_strength = props.get('max_strength', 1.0)
+            capped_strength = min(strength, max_strength)
+            
             self.grid[key] = Pheromone(
                 pheromone_type=pheromone_type,
-                strength=strength,
+                strength=capped_strength,
                 x=x,
                 y=y,
                 level=self.level

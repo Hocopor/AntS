@@ -18,7 +18,7 @@ from entities.day_night import DayNightCycle
 from entities.season import SeasonManager, Season
 from entities.enemy_colony import EnemyColonyManager
 from graphics.renderer import GameRenderer
-from graphics.ui import UIManager, ContextMenu, SelectionInfo
+from graphics.ui import UIManager, ContextMenu, SelectionInfo, AntInfoPanel, HelpScreen, WelcomeScreen
 
 
 class GameState(Enum):
@@ -119,6 +119,9 @@ class Game:
         self.ui_manager.toolbar.add_button("⚔️", self._select_barracks)
         self.ui_manager.toolbar.add_button("❌", self._cancel_building)
         
+        # Welcome screen start button callback
+        self.ui_manager.welcome_screen.on_start = self.new_game
+        
     def _on_level_change(self, level: int) -> None:
         """Handle level change from UI."""
         if self.world:
@@ -152,15 +155,20 @@ class Game:
         
     def new_game(self) -> None:
         """Start a new game with fresh world."""
+        # Hide welcome screen
+        self.ui_manager.hide_welcome()
+        
         config = get_config()
         
         # Create world
         self.world = World(seed=42)
         
-        # Create colony
+        # Create colony at a good starting position (not 0,0)
+        # The entrance will be created at this position
+        start_x, start_y = 25, 139
         self.colony = Colony()
         self.colony.initialize(
-            entrance_x=0, entrance_y=0,
+            entrance_x=start_x, entrance_y=start_y,
             num_workers=5, num_soldiers=2, num_nurses=2
         )
         
@@ -181,7 +189,7 @@ class Game:
         self.enemy_colony_manager.max_distance_from_player = config.enemy_colony.max_distance_from_player
         
         # Set camera position to colony entrance
-        self.camera.set_position(0, 0)
+        self.camera.set_position(start_x, start_y)
         
         # Update minimap
         self._update_minimap()
@@ -272,6 +280,9 @@ class Game:
         elif event.key == pygame.K_MINUS:
             # Decrease simulation speed
             self.simulation_speed = max(0.25, self.simulation_speed - 0.5)
+        elif event.key == pygame.K_h:
+            # Toggle help screen
+            self.ui_manager.toggle_help()
                 
     def _handle_mouse_button(self, event) -> None:
         """Handle mouse button events."""
@@ -364,7 +375,10 @@ class Game:
         # Mark ant as selected
         ant.selected = True
         
-        # Show info panel
+        # Show info in the new AntInfoPanel
+        self.ui_manager.ant_info_panel.set_ant(ant)
+        
+        # Also show in legacy selection info for compatibility
         ant_type_name = ant.ant_type.name.capitalize()
         state_name = ant.state.name.capitalize()
         
@@ -439,17 +453,36 @@ class Game:
     def _mark_resource(self, pos: Tuple[int, int], resource_type: str) -> None:
         """Mark a resource for collection."""
         # This would signal workers to collect from this location
-        if self.colony:
+        if self.colony and self.world:
             # Deposit pheromone to attract workers
-            self.colony.pheromone_manager.deposit_pheromone(
-                pos[0], pos[1], self.world.current_level,
-                'food', 0.8
+            from pheromones.pheromone import PheromoneType
+            self.colony.pheromone_manager.add_pheromone(
+                pos[0], pos[1],
+                PheromoneType.FOOD, 0.8, self.world.current_level
             )
             
     def _mark_dig(self, pos: Tuple[int, int]) -> None:
         """Mark a tile for digging."""
-        # This would signal workers to dig at this location
-        pass
+        if not self.colony or not self.world:
+            return
+            
+        # Add dig task through building system
+        level = self.world.current_level
+        success = self.colony.building_system.add_dig_task(pos[0], pos[1], level)
+        
+        if success:
+            # Deposit pheromone to attract workers
+            from pheromones.pheromone import PheromoneType
+            self.colony.pheromone_manager.add_pheromone(
+                pos[0], pos[1],
+                PheromoneType.HOME_PATH, 0.7, level
+            )
+            
+            # Visual feedback
+            self.renderer.emit_dig_particles(
+                pos[0] * self.camera.scaled_tile_size,
+                pos[1] * self.camera.scaled_tile_size
+            )
         
     def _start_building(self, room_type: str) -> None:
         """Start building mode with selected room type."""
@@ -573,9 +606,15 @@ class Game:
             'food': stats.get('food_stored', 0),
             'water': stats.get('water_stored', 0),
             'queen_health': 100,  # Would get from queen
+            'eggs': stats.get('eggs', 0),
+            'larvae': stats.get('larvae', 0),
+            'enemies': self.enemy_manager.enemy_count if self.enemy_manager else 0,
         }
         
         self.ui_manager.update_stats(ui_stats)
+        
+        # Update minimap with colony and enemy data
+        self.ui_manager.update_minimap(self.colony, self.enemy_manager, self.world)
         
     def _update_minimap_viewport(self) -> None:
         """Update minimap viewport indicator."""

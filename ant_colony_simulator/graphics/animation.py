@@ -379,6 +379,9 @@ class PheromoneRenderer:
         'interaction': (100, 100, 255),
     }
     
+    # Maximum alpha for pheromone visualization (prevents bright spots)
+    MAX_ALPHA = 80
+    
     def __init__(self, tile_size: int = 16):
         """Initialize pheromone renderer."""
         self.tile_size = tile_size
@@ -387,19 +390,25 @@ class PheromoneRenderer:
     def get_pheromone_surface(self, pheromone_type: str, strength: float,
                               size: int) -> pygame.Surface:
         """Get a surface for rendering a pheromone."""
-        cache_key = f"{pheromone_type}_{strength:.2f}_{size}"
+        # Clamp strength to prevent excessive brightness
+        clamped_strength = min(1.0, max(0.0, strength))
+        cache_key = f"{pheromone_type}_{clamped_strength:.2f}_{size}"
         
         if cache_key not in self._surface_cache:
             color = self.COLORS.get(pheromone_type, (200, 200, 200))
-            alpha = int(min(150, strength * 150))
+            # Limit alpha to prevent bright white spots
+            alpha = int(min(self.MAX_ALPHA, clamped_strength * self.MAX_ALPHA))
             
             surf = pygame.Surface((size, size), pygame.SRCALPHA)
             
-            # Draw gradient circle
+            # Draw a small centered dot instead of gradient circle
+            # This prevents the "expanding white spot" effect
             center = size // 2
-            for r in range(center, 0, -1):
-                a = int(alpha * (r / center))
-                pygame.draw.circle(surf, (*color, a), (center, center), r)
+            # Use a smaller radius for the pheromone visualization
+            radius = max(1, size // 4)
+            
+            # Draw a simple solid circle with limited alpha
+            pygame.draw.circle(surf, (*color, alpha), (center, center), radius)
                 
             self._surface_cache[cache_key] = surf
             

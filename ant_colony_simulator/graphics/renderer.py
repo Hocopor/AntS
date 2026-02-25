@@ -673,6 +673,14 @@ class GameRenderer:
         camera_offset = (camera.x, camera.y)
         self.particle_system.draw(screen, camera_offset)
         
+        # Render dirt piles on surface
+        if colony and world.current_level == 0:
+            self._render_dirt_piles(screen, colony, camera)
+        
+        # Render building progress indicators
+        if colony:
+            self._render_building_progress(screen, colony, camera, world.current_level)
+        
         # Apply season overlay
         if season_manager:
             self._apply_season_overlay(screen, season_manager)
@@ -768,3 +776,87 @@ class GameRenderer:
             'particle_count': len(self.particle_system.particles),
             'cache_size': len(self.world_renderer._chunk_cache),
         }
+    
+    def _render_dirt_piles(self, screen: pygame.Surface, colony, camera: Camera) -> None:
+        """Render dirt piles on the surface."""
+        dirt_manager = colony.dirt_manager
+        if not dirt_manager:
+            return
+        
+        surface_piles = dirt_manager.get_surface_piles()
+        tile_size = camera.scaled_tile_size
+        
+        for dirt in surface_piles:
+            screen_x, screen_y = camera.world_to_screen((int(dirt.x), int(dirt.y)))
+            
+            # Draw dirt pile as a small brown mound
+            pile_height = min(dirt.amount * 3, 12)  # Max height based on amount
+            pile_width = min(dirt.amount * 4 + 4, 16)
+            
+            # Draw mound shape
+            color = (101, 67, 33)  # Dark brown
+            center_x = screen_x + tile_size // 2
+            base_y = screen_y + tile_size
+            
+            # Draw pile as stacked ovals
+            for i in range(min(dirt.amount, 3)):
+                y_offset = i * 3
+                height = pile_height - i * 2
+                width = pile_width - i * 2
+                if height > 0 and width > 0:
+                    rect = pygame.Rect(
+                        center_x - width // 2,
+                        base_y - y_offset - height,
+                        width,
+                        height
+                    )
+                    # Lighter color for top layers
+                    layer_color = (
+                        min(255, color[0] + i * 20),
+                        min(255, color[1] + i * 15),
+                        min(255, color[2] + i * 10)
+                    )
+                    pygame.draw.ellipse(screen, layer_color, rect)
+    
+    def _render_building_progress(self, screen: pygame.Surface, colony, 
+                                   camera: Camera, current_level: int) -> None:
+        """Render building progress indicators for active construction."""
+        building_system = colony.building_system
+        if not building_system or not building_system.plans:
+            return
+        
+        tile_size = camera.scaled_tile_size
+        
+        for plan in building_system.plans:
+            if not plan.room:
+                continue
+            
+            room = plan.room
+            if room.level != current_level:
+                continue
+            
+            # Draw room outline
+            progress = plan.progress
+            x, y = camera.world_to_screen((room.x, room.y))
+            width = room.width * tile_size
+            height = room.height * tile_size
+            
+            # Draw dashed border for construction zone
+            border_color = (255, 200, 100, 128)  # Orange, semi-transparent
+            pygame.draw.rect(screen, border_color, (x, y, width, height), 2)
+            
+            # Draw progress bar at bottom of room
+            bar_height = 4
+            bar_y = y + height + 2
+            pygame.draw.rect(screen, (50, 50, 50), (x, bar_y, width, bar_height))
+            pygame.draw.rect(screen, (100, 200, 100), (x, bar_y, int(width * progress), bar_height))
+            
+            # Draw pending task markers
+            for task in plan.tasks:
+                if task.is_complete:
+                    continue
+                task_x, task_y = camera.world_to_screen((task.x, task.y))
+                # Draw small indicator
+                pygame.draw.circle(screen, (255, 150, 50), 
+                                 (task_x + tile_size // 2, task_y + tile_size // 2), 
+                                 max(2, tile_size // 6))
